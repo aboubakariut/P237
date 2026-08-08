@@ -58,8 +58,10 @@ export async function flushOfflineQueue() {
   if (!error) localStorage.removeItem(key);
 }
 
-// Utilisé par le tableau de bord facilitateur : uniquement des compteurs agrégés,
-// jamais de device_id ni de donnée nominative.
+// Utilisé par les dashboards : uniquement des compteurs agrégés, jamais de device_id.
+// Important : la BD elle-même (policies RLS) filtre déjà les lignes selon le rôle —
+// un facilitateur ne reçoit ici que les lignes de SA zone, un admin les reçoit toutes.
+// Le JS ne fait qu'agréger ce que Postgres a déjà autorisé à sortir.
 export async function getAggregatedStats() {
   if (!supabase) return null;
   const { data, error } = await supabase
@@ -74,4 +76,73 @@ export async function getAggregatedStats() {
     byZone[row.zone_code] = (byZone[row.zone_code] || 0) + 1;
   }
   return { total: data.length, byTheme, byZone };
+}
+
+// Compteur public pour la page d'accueil (marketing) : passe par une fonction
+// Postgres "security definer" qui ne renvoie qu'un total, jamais les lignes brutes.
+// Ainsi la clé anon reste utilisable publiquement sans exposer de données.
+export async function getPublicCompletionCount() {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('public_completion_count');
+  if (error) return null;
+  return data;
+}
+
+/* ---------------- Authentification (facilitateurs / admins) ---------------- */
+// Les parents n'ont jamais besoin de compte : friction zéro, c'est voulu.
+// Seuls les facilitateurs et administrateurs se connectent, pour accéder à
+// des données agrégées sensibles (zones, volumes) protégées par RLS.
+
+export async function signUpFacilitator({ email, password, fullName, zoneCode }) {
+  if (!supabase) return { ok: false, error: 'Base non configurée' };
+  const { data, error } = await supabase.auth.signUp({ email, password });
+  if (error) return { ok: false, error: error.message };
+
+  // L'inscription publique ne peut créer que des comptes "facilitateur".
+  // Un compte "admin" doit être élevé manuellement dans Supabase (voir README) —
+  // c'est une limite volontaire pour éviter qu'un visiteur ne se donne un rôle admin.
+  const { error: profileError } = await supabase.from('profiles').insert({
+    id: data.user.id,
+    full_name: fullName,
+    role: 'facilitateur',
+    zone_code: zoneCode
+  });
+  if (profileError) return { ok: false, error: profileError.message };
+  return { ok: true, needsEmailConfirm: !data.session };
+}
+
+export async function signIn({ email, password }) {
+  if (!supabase) return { ok: false, error: 'Base non configurée' };
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+export async function signOut() {
+  if (!supabase) return;
+  await supabase.auth.signOut();
+}
+
+export async function getSession() {
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  return data.session;
+}
+
+export async function getCurrentProfile() {
+  if (!supabase) return null;
+  const session = await getSession();
+  if (!session) return null;
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', session.user.id)
+    .single();
+  if (error) return null;
+  return data;
+}
+
+export function onAuthChange(callback) {
+  if (!supabase) return;
+  supabase.auth.onAuthStateChange((_event, session) => callback(session));
 }

@@ -2,12 +2,30 @@
 
 PWA offline-first pour le concours UNICEF Cameroon × MINPROFF « Parentalité Positive ».
 
+## Les interfaces
+| Route | Public | Description |
+|---|---|---|
+| `/` | Tout le monde | Page d'accueil (landing) : présentation, compteur public d'impact, CTA |
+| `/app` | Parents (sans compte) | App parent : parcours, simulateur, badge à partager |
+| `/connexion` | Facilitateurs | Connexion / inscription (email + mot de passe) |
+| `/facilitateur` | Facilitateur connecté | Dashboard filtré sur SA zone uniquement (via RLS) |
+| `/admin` | Admin connecté | Dashboard global : toutes zones, liste des facilitateurs |
+
+**Pourquoi les parents n'ont pas de compte** : friction zéro est un choix délibéré — un mot de
+passe de plus est une barrière d'adoption dans le contexte visé. Seuls les facilitateurs et
+administrateurs, qui accèdent à des données agrégées sensibles, se connectent.
+
 ## Ce qui fait le prototype
 - **Simulateur de situations** en Canvas 2D animé (aucune image externe → hors-ligne total, poids minimal).
 - **Narration vocale gratuite** via l'API Web Speech du navigateur (pas de fichiers audio à héberger).
 - **Certificat partageable** généré en Canvas + partage direct WhatsApp (`navigator.share`) — moteur de viralité.
 - **App installable** (manifest + service worker via `vite-plugin-pwa`) : fonctionne après la 1ère visite même sans réseau.
-- **Tableau de bord facilitateur** en lecture agrégée (aucune donnée nominative).
+- **Authentification par rôle** (Supabase Auth) : facilitateur vs admin.
+- **Sécurité multi-tenant réelle** : chaque facilitateur ne voit que les données de sa zone —
+  la règle est appliquée par PostgreSQL (RLS), pas par le code JS, donc impossible à contourner
+  depuis le navigateur.
+- **Compteur public sans fuite de données** : la page d'accueil affiche un total via une fonction
+  SQL `security definer` qui ne renvoie jamais les lignes individuelles.
 
 ## 1. Installation locale
 ```bash
@@ -57,8 +75,19 @@ Ou via l'interface Vercel : *Import Project* depuis GitHub, puis ajoutez dans
 
 Le fichier `vercel.json` est déjà configuré (build command, dossier `dist`, rewrites SPA).
 
+## Créer votre premier compte admin
+1. Depuis `/connexion`, inscrivez-vous normalement en tant que facilitateur.
+2. Dans Supabase → **Table Editor → profiles**, changez manuellement la colonne `role`
+   de cette ligne : `facilitateur` → `admin`.
+3. Reconnectez-vous : vous arrivez automatiquement sur `/admin`.
+
+(Volontairement, personne ne peut se donner le rôle admin depuis le formulaire public —
+c'est une décision de sécurité, pas un oubli.)
+
 ## Prochaines étapes suggérées avant le 25 août
 - Enrichir `src/scenarios.js` avec les scénarios validés localement (idéalement avec un
   facilitateur MINPROFF pour la justesse culturelle) et les traductions fulfuldé/ewondo.
-- Ajouter un vrai flux d'inscription facilitateur (code de zone) pour le tableau de bord.
-- Préparer la démo : montrer le mode avion activé en live pour prouver le "offline-first".
+- Ajouter la confirmation email obligatoire dans Supabase Auth (activée par défaut) ou la
+  désactiver pour la démo si vous voulez un accès facilitateur instantané.
+- Préparer la démo : montrer le mode avion activé en live sur `/app` pour prouver le
+  "offline-first", puis se connecter sur `/facilitateur` pour montrer le filtrage par zone.
